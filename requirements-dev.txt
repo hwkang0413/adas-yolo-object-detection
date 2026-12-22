@@ -1,0 +1,7 @@
+# Enough to run the tests without a GPU
+matplotlib>=3.9
+numpy
+opencv-python==4.12.0.88
+pytest
+PyYAML
+tqdm==4.67.1
