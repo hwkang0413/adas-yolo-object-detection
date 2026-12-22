@@ -2,6 +2,7 @@ import os
 import json
 import itertools
 import subprocess
+import sys
 from datetime import datetime
 
 def generate_config_combinations():
@@ -205,12 +206,13 @@ def run_inference_batch(config_files, model_path, data_path, save_root_dir='exp'
         
         # inference.py 실행 명령어
         cmd = [
-            'python', 'code/inference.py',
+            sys.executable, 'code/inference.py',
             '--mode', 'predict',
             '--model_path', model_path,
             '--data_path', data_path,
             '--config_path', config_file,
             '--save_root_dir', save_root_dir,
+            '--csv_path', csv_path,
             '--run_mode', run_mode,
             '--user', user,
             '--suffix', f"config_{os.path.basename(config_file).split('.')[0]}",
