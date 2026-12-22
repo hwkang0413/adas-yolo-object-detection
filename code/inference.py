@@ -121,7 +121,7 @@ if __name__ == "__main__":
         inference_params = {
             'device': config.get('device', 0),
             'half': config.get('half', True),
-            'imgsz': config.get('imgsz', 1280),
+            'imgsz': config.get('imgsz', 640),
             'conf': config.get('conf', 0.25),
             'iou': config.get('iou', 0.7),
             'max_det': config.get('max_det', 300),
