@@ -1,123 +1,73 @@
-import os
+"""Train YOLO11 at high resolution, with settings chosen for small objects."""
 import torch
-from datetime import datetime
 from ultralytics import YOLO
 
-# =========================================================
-# ✅ [사용자 기본 설정]
-# =========================================================
-USER_NAME = "kwkoo"
-MODEL_NUM = 5
-BATCH_SIZE = 48
-PROJECT_PATH = "../model"       
-DATA_CONFIG = "../data/data.yaml"
+from training_common import parse_args, print_settings, run_name
 
-# 💡 [안전 장치] 실제 사용 가능한 GPU 개수 확인 (설정보다 적으면 자동 조정)
-available_gpus = list(range(torch.cuda.device_count()))
-if len(available_gpus) < 4:
-    print(f"⚠️ [주의] 설정된 GPU는 4개지만, 실제 감지된 GPU는 {len(available_gpus)}개입니다.")
-    GPUS = available_gpus  # 있는 만큼만 사용
-else:
-    GPUS = [0, 1, 2, 3]    # 4개 다 있으면 그대로 사용
-
-# =========================================================
-# 🎛️ [하이퍼파라미터 상세 설정]
-# =========================================================
-HYPER_PARAMS = {
-    # 1. 학습 기간 연장: 작은 객체는 학습 난이도가 높아 에포크가 더 필요함
-    'epochs': 150,          # 기존 50 -> 150 권장 (충분히 학습할 시간 확보)
-    'patience': 50,         # 기존 10 -> 50 (조기 종료 방지)
-    
-    # 2. 해상도 증가 (★가장 중요): 512는 픽셀이 뭉개져서 작은 객체가 사라짐
-    'imgsz': 1024,           # 최소 640, VRAM 여유 있다면 1024 권장
-    'batch': 16,            # imgsz를 키웠으므로 VRAM OOM 방지를 위해 배치 사이즈 축소 (48 -> 16 or 24)
-    
-    'device': GPUS,
-    'workers': 8,
-    
-    'optimizer': 'auto',
-    'cos_lr': True,
-    'lr0': 0.01,
-    'lrf': 0.01,
-    'momentum': 0.937,
-    'weight_decay': 0.0005,
-    'warmup_epochs': 3.0,
-    
-    'box': 7.5,
-    'cls': 0.5,
-    'dfl': 1.5,
-    
-    # 3. 데이터 증강(Augmentation) 조절
-    # 작은 객체에 불리한 증강(축소, 비틀기)을 줄여야 함
-    'hsv_h': 0.015,
-    'hsv_s': 0.7,
-    'hsv_v': 0.4,
-    'degrees': 0.0,         # 회전 시 객체 정보 손실 가능성 있음 -> 0.0 권장
-    'translate': 0.1,
-    'scale': 0.2,           # 기존 0.5 -> 0.2 (이미지를 너무 작게 줄이지 않도록 제한)
-    'shear': 0.0,
-    'perspective': 0.0,
-    'flipud': 0.0,
-    'fliplr': 0.5,
-    
-    # 4. Mosaic & Mixup 조절
-    # Mosaic은 이미지를 4등분 합치면서 객체를 1/4로 축소시킴 -> 작은 객체에 치명적일 수 있음
-    'mosaic': 0.5,          # 기존 1.0 -> 0.0 ~ 0.5 (확률을 낮추거나 아예 끔)
-    'mixup': 0.1,           # 유지 (겹치는 것은 학습에 도움 될 수 있음)
-    
-    # 5. Copy-Paste (추천)
-    # 객체 인스턴스를 복사해서 붙여넣어 학습 빈도를 높임
-    'copy_paste': 0.3,      # 기존 0.0 -> 0.3 (작은 객체 학습 기회 증가)
+HYPERPARAMETERS = {
+    # 작은 객체는 학습이 어려워 에포크와 조기 종료 기준을 늘림
+    "epochs": 150,
+    "patience": 50,
+    # 해상도가 낮으면 작은 객체의 픽셀이 사라짐
+    "imgsz": 1024,
+    "workers": 8,
+    "optimizer": "auto",
+    "cos_lr": True,
+    "lr0": 0.01,
+    "lrf": 0.01,
+    "momentum": 0.937,
+    "weight_decay": 0.0005,
+    "warmup_epochs": 3.0,
+    "box": 7.5,
+    "cls": 0.5,
+    "dfl": 1.5,
+    # 작은 객체에 불리한 증강(축소, 회전, 비틀기)을 줄임
+    "hsv_h": 0.015,
+    "hsv_s": 0.7,
+    "hsv_v": 0.4,
+    "degrees": 0.0,
+    "translate": 0.1,
+    "scale": 0.2,
+    "shear": 0.0,
+    "perspective": 0.0,
+    "flipud": 0.0,
+    "fliplr": 0.5,
+    # Mosaic은 객체를 1/4로 축소하므로 확률을 낮춤
+    "mosaic": 0.5,
+    "mixup": 0.1,
+    # 객체를 복사해 붙여 넣어 작은 객체의 학습 빈도를 높임
+    "copy_paste": 0.3,
 }
 
-MODEL_DICT = {
-    1: 'yolo11n.pt', 2: 'yolo11s.pt', 3: 'yolo11m.pt', 4: 'yolo11l.pt', 5: 'yolo11x.pt'
-}
+
+def available_gpus(requested):
+    """요청한 GPU 중 실제로 있는 것만 사용"""
+    found = torch.cuda.device_count()
+    usable = [gpu for gpu in requested if gpu < found]
+    if len(usable) < len(requested):
+        print(f"[WARNING] Requested GPUs {requested}, but only {found} found. Using {usable}.")
+    return usable
+
 
 def main():
-    # -----------------------------------------------------
-    # 2. 폴더 이름 및 모델 설정
-    # -----------------------------------------------------
-    current_time = datetime.now().strftime("%Y%m%d_%H%M%S")
-    model_name = MODEL_DICT.get(MODEL_NUM, MODEL_DICT[1])
-    pure_model_name = model_name.replace('.pt', '')
-    
-    folder_name = f"{USER_NAME}_{pure_model_name}_{current_time}"
+    # 해상도를 키운 만큼 메모리 부족을 막기 위해 배치를 줄임
+    args = parse_args(__doc__, model_size="x", batch=16)
+    gpus = available_gpus(args.gpus)
+    name = run_name(args.user, args.size)
+    print_settings("High-resolution training", model=args.weights, gpus=gpus, output=name)
 
-    print(f"\n" + "="*40)
-    print(f"▶ [INFO] 사용자: {USER_NAME}")
-    print(f"▶ [INFO] 모델: {model_name}")
-    print(f"▶ [INFO] 사용할 GPU: {GPUS}")
-    print(f"▶ [INFO] 저장 폴더: {folder_name}")
-    print("="*40 + "\n")
-
-    # -----------------------------------------------------
-    # 3. 경로 절대 경로 변환
-    # -----------------------------------------------------
-    abs_data_config = os.path.abspath(DATA_CONFIG)
-    abs_project_path = os.path.abspath(PROJECT_PATH)
-
-    # -----------------------------------------------------
-    # 4. 학습 시작 (여기가 빠져 있었음!)
-    # -----------------------------------------------------
-    model = YOLO(model_name)
-
-    results = model.train(
-        data=abs_data_config,
-        project=abs_project_path,
-        name=folder_name,
+    YOLO(args.weights).train(
+        data=str(args.data.resolve()),
+        project=str(args.project.resolve()),
+        name=name,
+        batch=args.batch,
+        device=gpus,
         exist_ok=True,
         pretrained=True,
         verbose=True,
-        **HYPER_PARAMS  # 딕셔너리 설정 주입
+        **HYPERPARAMETERS,
     )
 
-# =========================================================
-# ★ [중요] 실행 진입점 (이게 없으면 실행 안 됨)
-# =========================================================
-if __name__ == '__main__':
-    # 윈도우/멀티프로세싱 에러 방지를 위해 꼭 필요합니다.
+
+if __name__ == "__main__":
     main()
-
-
-    
