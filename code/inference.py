@@ -110,10 +110,23 @@ def draw_fps(image, speed):
     return image
 
 
-def open_writer(save_dir, fps, size):
-    os.makedirs(save_dir, exist_ok=True)
-    path = os.path.join(save_dir, "inference_video.mp4")
-    return cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+class VideoFile:
+    """An MP4 file. Frames of another size are resized, because OpenCV drops them without an error."""
+
+    def __init__(self, save_dir, fps, size):
+        os.makedirs(save_dir, exist_ok=True)
+        path = os.path.join(save_dir, "inference_video.mp4")
+        self.size = size
+        self.writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+
+    def write(self, image):
+        height, width = image.shape[:2]
+        if (width, height) != self.size:
+            image = cv2.resize(image, self.size)
+        self.writer.write(image)
+
+    def release(self):
+        self.writer.release()
 
 
 def source_size(source):
@@ -149,7 +162,7 @@ def predict_frame_by_frame(model, source, options, save_dir, video_fps=None):
     total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
     options["video_fps"] = video_fps if video_fps is not None else source_fps
 
-    writer = open_writer(save_dir, options["video_fps"], source_size(source)) if options["save_video"] else None
+    writer = VideoFile(save_dir, options["video_fps"], source_size(source)) if options["save_video"] else None
     inference_options = {name: options[name] for name in
                          ("device", "half", "imgsz", "conf", "iou", "max_det", "classes")}
     meter = SpeedMeter()
@@ -184,7 +197,7 @@ def predict_frame_by_frame(model, source, options, save_dir, video_fps=None):
 def predict_batch(model, source, options, save_root, save_name):
     """Pass the whole video or image folder to YOLO at once."""
     save_dir = os.path.join(save_root, save_name)
-    writer = open_writer(save_dir, options["video_fps"], source_size(source)) if options["save_video"] else None
+    writer = VideoFile(save_dir, options["video_fps"], source_size(source)) if options["save_video"] else None
     inference_options = {name: value for name, value in options.items()
                          if name not in ("show_video", "save_video", "video_fps")}
     meter = SpeedMeter()

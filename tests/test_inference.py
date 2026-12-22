@@ -1,6 +1,8 @@
 import csv
 import json
 
+import cv2
+import numpy as np
 import pytest
 
 import exploration
@@ -41,6 +43,16 @@ def test_video_is_read_frame_by_frame(workspace, calls, run):
     assert [name for name, _ in calls] == ["predict"] * 3
     assert rows()[0]["total_items"] == "3"
     assert len(list(workspace.glob("exp/*/inference_video.mp4"))) == 1
+
+
+def test_frames_of_another_size_are_kept_in_the_video(tmp_path):
+    video = inference.VideoFile(tmp_path, 10, (64, 48))
+    for width in (64, 70, 60):
+        video.write(np.zeros((48, width, 3), np.uint8))
+    video.release()
+
+    capture = cv2.VideoCapture(str(tmp_path / "inference_video.mp4"))
+    assert int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) == 3
 
 
 def test_single_image_does_not_record_speed(workspace, calls, run):
