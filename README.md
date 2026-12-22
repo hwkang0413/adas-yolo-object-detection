@@ -44,14 +44,18 @@ KITTI labels ── transform.py ── split.py ── train.py ── inferenc
 ```
 adas-yolo-object-detection/
 ├── code/
-│   ├── data_code/        # Label conversion, split, and dataset settings
-│   ├── train.py          # Training
-│   ├── h_train.py        # Training at higher resolution
-│   ├── tune.py           # Hyperparameter search
-│   ├── inference.py      # TensorRT build and inference
-│   └── exploration.py    # Comparison of inference settings
-├── env/requirements.txt  # Packages of the original server
-└── init.sh               # Setup script for the original server
+│   ├── data_code/           # Label conversion, split, label check, and dataset settings
+│   ├── train.py             # Training
+│   ├── h_train.py           # Training at higher resolution
+│   ├── tune.py              # Hyperparameter search
+│   ├── training_common.py   # Options shared by the three training scripts
+│   ├── inference.py         # TensorRT build and inference
+│   ├── exploration.py       # Comparison of inference settings
+│   └── run_exploration.sh   # Full comparison for several models
+├── tests/                   # Tests that need no GPU, weights, or KITTI
+├── env/server_packages.txt  # Record of the packages on the original server
+├── init.sh                  # Setup script
+└── requirements.txt
 ```
 
 ## Getting Started
@@ -64,47 +68,63 @@ adas-yolo-object-detection/
 
 ### Installation
 
-`env/requirements.txt` is a full export of the original server and includes Ubuntu system packages, so install the main packages directly:
-
 ```bash
 git clone https://github.com/hwkang0413/adas-yolo-object-detection.git
 cd adas-yolo-object-detection
-python3 -m venv .venv
+bash init.sh
 source .venv/bin/activate
-pip install torch==2.3.1 torchvision==0.18.1 ultralytics==8.3.231 opencv-python==4.12.0.88 \
-    onnx==1.19.1 onnxslim==0.1.75 onnxruntime-gpu==1.23.2 tensorrt==8.6.1
 ```
+
+If the data is on a shared disk, pass its folder to `init.sh` to link `data`, `exp`, and `model`.
 
 ### Usage
 
-**1. Prepare the data.** Place KITTI under `data/`, set the paths at the top of `transform.py` and `split.py`, and run them from `data/`. Copy `code/data_code/data.yaml` to `data/data.yaml` and change its `path` value.
+Every script lists its options with `--help`.
+
+**1. Prepare the data.** Place the KITTI images in `data/train/images/` and the original labels in `data/train/kitti_labels/`. The YOLO labels are written to `data/train/labels/`.
 
 ```bash
+cp code/data_code/data.yaml data/data.yaml    # then set its path value
 cd data
 python ../code/data_code/transform.py
 python ../code/data_code/split.py
-```
-
-**2. Train.** Set the model size, GPUs, and batch size at the top of the script. Results are saved in `model/`.
-
-```bash
-cd ../code
-python train.py
+python ../code/data_code/check.py             # optional: draws labels on sample images
 cd ..
 ```
 
-**3. Build the TensorRT engine and run inference.**
+`code/data_code/train.txt` and `val.txt` record the split used in the project.
+
+**2. Train.** Results are saved in `model/`.
+
+```bash
+python code/train.py --size l --gpus 0,1,2,3 --batch 96
+```
+
+**3. Build the TensorRT engine and run inference.** Speed statistics are added to `exp/speed.csv`.
 
 ```bash
 python code/inference.py --mode build --model_path model/<run>/weights/best.pt
-python code/inference.py --mode predict --model_path model/<run>/weights/best.engine --data_path <image_folder>
+python code/inference.py --model_path model/<run>/weights/best.engine --data_path <image_folder>
+```
+
+**4. (Optional) Compare inference settings.**
+
+```bash
+python code/exploration.py --model_path model/<run>/weights/best.engine --data_path <image_folder>
+```
+
+**Run the tests.**
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
 ## Limitations
 
-- `init.sh`, `run_exloration.sh`, `data.yaml`, and the default script arguments contain paths from the original server.
 - The weights are not included, so the results above cannot be reproduced without training again.
-- There are no automated tests.
+- The tests replace YOLO with a recorder. They check the options and the data conversion, not the accuracy or speed.
+- `data_code/model_jy.yaml` is an unfinished custom model. No script uses it.
 
 ## Team
 

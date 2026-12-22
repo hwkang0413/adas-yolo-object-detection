@@ -1,12 +1,17 @@
-# !/bin/bash
+#!/bin/bash
+# Run the full comparison of inference settings for one or more models.
+# Usage: code/run_exploration.sh <image_folder_or_video> <model> [<model> ...]
+set -u
 
-# 모델 경로 리스트
-MODEL_PATHS=(
-    "/home/itec/mobility_project1/model/enric_yolo11l_20251124_150213/weights/best.engine"
-    "/home/itec/mobility_project1/model/enric_yolo11m_20251124_105625/weights/best.pt"
-)
+if [ "$#" -lt 2 ]; then
+    echo "Usage: $0 <image_folder_or_video> <model> [<model> ...]" >&2
+    exit 1
+fi
 
-# exploration.py 실행
-for MODEL_PATH in "${MODEL_PATHS[@]}"; do
-    python3 code/exploration.py --model_path "$MODEL_PATH" --mode "full"
+data_path=$1
+shift
+status=0
+for model_path in "$@"; do
+    python3 "$(dirname "$0")/exploration.py" --mode full --model_path "$model_path" --data_path "$data_path" || status=1
 done
+exit $status

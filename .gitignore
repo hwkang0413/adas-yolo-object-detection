@@ -13,7 +13,7 @@ __pycache__/
 venv/
 env/*
 !env/environment.yml
-!env/requirements.txt
+!env/server_packages.txt
 
 # -------------------------
 # Data & Experiments (symlink targets)
